@@ -49,6 +49,12 @@ def create_user(body: UserCreate, db: Session = Depends(get_db), admin: User = D
     if db.query(User).filter(User.username == body.username).first():
         raise HTTPException(status_code=409, detail="Username already exists")
 
+    tailscale_login = (body.tailscale_login or "").strip() or None
+    if tailscale_login:
+        existing_ts = db.query(User).filter(User.tailscale_login == tailscale_login).first()
+        if existing_ts:
+            raise HTTPException(status_code=409, detail="Tailscale login already mapped to another user")
+
     user = User(
         username=body.username,
         display_name=body.display_name,
@@ -56,6 +62,7 @@ def create_user(body: UserCreate, db: Session = Depends(get_db), admin: User = D
         is_admin=body.is_admin,
         storage_quota_mb=_admin_effective_quota_mb(body.is_admin, body.storage_quota_mb),
         storage_used_bytes=0,
+        tailscale_login=tailscale_login,
     )
     db.add(user)
     db.flush()
@@ -96,6 +103,13 @@ def update_user(
         user.storage_quota_mb = body.storage_quota_mb
     if body.password is not None:
         user.hashed_password = hash_password(body.password)
+    if body.tailscale_login is not None:
+        new_ts = body.tailscale_login.strip() or None
+        if new_ts and new_ts != user.tailscale_login:
+            existing_ts = db.query(User).filter(User.tailscale_login == new_ts, User.id != user.id).first()
+            if existing_ts:
+                raise HTTPException(status_code=409, detail="Tailscale login already mapped to another user")
+        user.tailscale_login = new_ts
     user.storage_quota_mb = _admin_effective_quota_mb(effective_is_admin, user.storage_quota_mb)
 
     db.add(ActivityLog(user_id=admin.id, action="admin_update_user", target_path=user.username))

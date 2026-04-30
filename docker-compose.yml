@@ -29,6 +29,8 @@ services:
       - .env.docker
     environment:
       - NAS_STORAGE_DIR=/nas
+      - NAS_TAILSCALE_AUTH_ENABLED=true
+      - NAS_COOKIE_SECURE=true
     volumes:
       - ./data:/app/data
       - ./thumbnails:/app/thumbnails

@@ -36,6 +36,12 @@ class Settings(BaseSettings):
     admin_username: str = "admin"
     admin_password: str = "admin"  # Change on first login
 
+    # Tailscale identity passthrough
+    # 헤더 기반 자동 로그인. 켜기 전에 백엔드 8000 포트가 호스트로 노출되지 않는지
+    # 반드시 확인할 것 (Docker compose의 network_mode=service:tailscale 구성이 이 조건을 보장).
+    tailscale_auth_enabled: bool = False
+    tailscale_login_header: str = "Tailscale-User-Login"
+
     model_config = {"env_file": ".env", "env_prefix": "NAS_"}
 
     @model_validator(mode="after")

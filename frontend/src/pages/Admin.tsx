@@ -12,6 +12,7 @@ interface UserInfo {
   storage_used_bytes: number | null;
   samba_enabled: boolean;
   samba_username: string;
+  tailscale_login: string | null;
 }
 
 interface ActivityInfo {
@@ -46,6 +47,7 @@ export default function Admin() {
     password: "",
     is_admin: false,
     storage_quota_mb: 10240,
+    tailscale_login: "",
   });
   const [grantForm, setGrantForm] = useState({
     user_id: "",
@@ -71,9 +73,20 @@ export default function Admin() {
   }, []);
 
   const handleCreate = async () => {
-    await api.post("/admin/users", form);
-    setForm({ username: "", display_name: "", password: "", is_admin: false, storage_quota_mb: 10240 });
+    const payload = { ...form, tailscale_login: form.tailscale_login.trim() || null };
+    await api.post("/admin/users", payload);
+    setForm({ username: "", display_name: "", password: "", is_admin: false, storage_quota_mb: 10240, tailscale_login: "" });
     setShowForm(false);
+    load();
+  };
+
+  const setTailscaleLogin = async (u: UserInfo) => {
+    const raw = prompt(
+      `Tailscale 로그인(이메일) for ${u.username}\n빈 값으로 두면 매핑 해제:`,
+      u.tailscale_login || ""
+    );
+    if (raw === null) return;
+    await api.put(`/admin/users/${u.id}`, { tailscale_login: raw.trim() });
     load();
   };
 
@@ -203,6 +216,12 @@ export default function Admin() {
             onChange={(e) => setForm({ ...form, password: e.target.value })}
           />
           <input
+            type="email"
+            placeholder="Tailscale 로그인 (선택, 자동 로그인용)"
+            value={form.tailscale_login}
+            onChange={(e) => setForm({ ...form, tailscale_login: e.target.value })}
+          />
+          <input
             type="number"
             min="0"
             placeholder={form.is_admin ? "Admins are unlimited" : "Quota (MB, 0 = unlimited)"}
@@ -232,6 +251,7 @@ export default function Admin() {
             <th>Used</th>
             <th>Quota (MB)</th>
             <th>Samba</th>
+            <th>Tailscale</th>
             <th>Actions</th>
           </tr>
         </thead>
@@ -245,12 +265,14 @@ export default function Admin() {
               <td>{formatUsage(u.storage_used_bytes)}</td>
               <td>{u.is_admin ? "Unlimited (Admin)" : u.storage_quota_mb === 0 ? "Unlimited" : u.storage_quota_mb}</td>
               <td>{u.samba_enabled ? u.samba_username : "Disabled"}</td>
+              <td>{u.tailscale_login || "—"}</td>
               <td className="actions">
                 <button onClick={() => toggleActive(u)}>
                   {u.is_active ? "Disable" : "Enable"}
                 </button>
                 <button onClick={() => updateQuota(u)} disabled={u.is_admin}>Quota</button>
                 <button onClick={() => resetPassword(u)}>Reset PW</button>
+                <button onClick={() => setTailscaleLogin(u)}>Tailscale</button>
                 {u.samba_enabled ? (
                   <>
                     <button onClick={() => resetSambaPassword(u)}>Reset SMB PW</button>

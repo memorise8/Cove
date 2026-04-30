@@ -175,13 +175,62 @@ ACL에서 funnel 허용 후 `serve.json`을 `Funnel: { "443": true }` 형태로 
 ### 쿠키 / HTTPS
 
 Tailscale Serve는 외부 LetsEncrypt 인증서를 자동 관리한다.
-Cove 백엔드가 `Secure` 쿠키를 발급하도록 `.env.docker` 에 다음을 둔다.
+Cove 백엔드가 `Secure` 쿠키를 발급하도록 `.env.docker` 에 다음을 둔다 (compose 기본값).
 
 ```
 NAS_COOKIE_SECURE=true
 ```
 
+### 신원 기반 자동 로그인
+
+Tailscale Serve는 인증된 요청에 사용자의 신원을 헤더로 자동 부착한다
+(`Tailscale-User-Login: alice@example.com` 형식). 이 흐름을 켜면 가족 구성원이
+**비밀번호 없이** Cove에 자동 로그인된다.
+
+#### 동작 흐름
+
+```
+가족 기기 (tailnet 가입됨)
+   │  https://cove.<tailnet>.ts.net 접속
+   ▼
+tailscale 사이드카
+   │  요청 검증 + Tailscale-User-Login 헤더 부착
+   ▼
+cove (uvicorn 127.0.0.1:8000)
+   │  POST /api/auth/tailscale
+   ▼
+백엔드: 헤더의 이메일 → users.tailscale_login 매칭 → JWT 쿠키 발급
+   │
+   ▼
+가족 기기: 자동 로그인 완료
+```
+
+#### 사용 방법
+
+1. **자동 로그인 토글** (`.env.docker` 의 `NAS_TAILSCALE_AUTH_ENABLED=true`, compose 기본값)
+2. **관리자(당신)** 가 `/admin` 페이지에서 가족 한 명씩 등록:
+   - 사용자 생성 시 **Tailscale 로그인(이메일)** 필드에 가족의 Tailscale 계정 이메일 입력
+   - 또는 기존 사용자 행의 `Tailscale` 버튼으로 나중에 매핑
+3. 가족 기기는 tailnet에 가입한 뒤 Cove URL 접속 → 자동 로그인 됨
+4. 매핑되지 않은 사람은 자동 로그인 실패 → 일반 로그인 화면으로 떨어짐 (기존 admin 계정 백도어 유지)
+
+#### ⚠️ 보안 — 반드시 지킬 것
+
+`Tailscale-User-Login` 헤더는 **누구든 위조 가능**하다. 이 흐름이 안전한 유일한 조건은
+**백엔드(uvicorn 8000) 가 호스트로 절대 노출되지 않는** 경우.
+
+- ✅ Docker compose 구성: `cove` 서비스가 `network_mode: "service:tailscale"` 로
+  사이드카의 네트워크 네임스페이스만 공유하고, **호스트 포트 매핑이 없음** → 안전.
+- ❌ 직접 설치(systemd) 모드에서 `NAS_TAILSCALE_AUTH_ENABLED=true` 켜기 → 위험.
+  uvicorn이 로컬 포트로 들어오는 모든 요청을 신뢰하게 되어, 누구든 헤더만 흉내내면
+  관리자 권한 탈취 가능. systemd 모드에서는 **반드시 `false` 로 두기**.
+
+기본값(false)은 안전하므로, 문제가 생기면 `NAS_TAILSCALE_AUTH_ENABLED=false` 로 끄고
+일반 로그인만 사용하면 된다.
+
 ## 기본 계정
 
 - ID: `admin` / PW: `admin` (첫 로그인 후 변경 권장)
 - Docker 모드에서는 `.env.docker`의 `NAS_ADMIN_PASSWORD`로 초기 비밀번호 지정 가능
+- Docker + Tailscale 자동 로그인 모드에서도 admin 계정은 **백도어로 유지**된다.
+  Tailscale 신원이 매핑되지 않은 사람도 일반 로그인 폼으로 admin 비번을 써서 들어올 수 있다.

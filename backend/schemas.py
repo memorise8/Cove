@@ -24,6 +24,7 @@ class UserOut(BaseModel):
     storage_used_bytes: int | None = None
     samba_enabled: bool
     samba_username: str
+    tailscale_login: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -69,6 +70,7 @@ class UserCreate(BaseModel):
     password: str
     is_admin: bool = False
     storage_quota_mb: int = 10240
+    tailscale_login: str | None = None
 
 
 # ── Share Links ──
@@ -96,6 +98,8 @@ class UserUpdate(BaseModel):
     is_active: bool | None = None
     storage_quota_mb: int | None = None
     password: str | None = None
+    # 빈 문자열은 "tailscale 매핑 해제"로 처리. None(=요청에 미포함)은 변경 없음.
+    tailscale_login: str | None = None
 
 
 class ActivityOut(BaseModel):

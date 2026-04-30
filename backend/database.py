@@ -34,6 +34,12 @@ def run_startup_migrations() -> list[str]:
         if "samba_enabled" not in existing_columns:
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN samba_enabled BOOLEAN NOT NULL DEFAULT 0")
             actions.append("added users.samba_enabled")
+        if "tailscale_login" not in existing_columns:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN tailscale_login VARCHAR")
+            conn.exec_driver_sql(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_tailscale_login ON users(tailscale_login)"
+            )
+            actions.append("added users.tailscale_login")
 
         file_index_info = conn.exec_driver_sql("PRAGMA table_info(file_index)").fetchall()
         if file_index_info:

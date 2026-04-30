@@ -1,0 +1,51 @@
+# ===== Python (backend) =====
+backend/venv/
+backend/__pycache__/
+backend/**/__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.pytest_cache/
+.coverage
+htmlcov/
+
+# ===== Node (frontend) =====
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ===== 사용자 데이터 / 캐시 =====
+data/
+thumbnails/
+*.db
+*.db-journal
+*.bak-*.db
+
+# ===== 로그 =====
+*.log
+logs/
+
+# ===== 환경 변수 / 비밀 =====
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ===== OS / 에디터 =====
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ===== Claude Code / OMC =====
+.claude/settings.local.json
+.omc/

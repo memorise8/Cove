@@ -1,29 +1,34 @@
-# Family NAS
+# Cove
 
-Ubuntu 서버에서 실행되는 가족용 NAS 웹 애플리케이션.
-파일 관리, 동영상 스트리밍, 사진 갤러리 기능을 제공한다.
+가족을 위한 따뜻한 셀프호스팅 NAS.
+Ubuntu 서버 또는 Docker 위에서 동작하며 파일 관리, 동영상 스트리밍, 사진 갤러리,
+선택적 Samba 공유와 Tailscale 안전 접속을 제공한다.
 
 ## 프로젝트 구조
 
 ```
 nas/
-├── backend/        # FastAPI 백엔드 서버 (Python)
-│                     API 서버, 인증, 파일 처리, DB 관리
+├── backend/             # FastAPI 백엔드 서버 (Python)
+│                          API 서버, 인증, 파일 처리, DB 관리
 │
-├── frontend/       # React 프론트엔드 (TypeScript + Vite)
-│                     웹 UI, 빌드 후 dist/를 백엔드가 서빙
+├── frontend/            # React 프런트엔드 (TypeScript + Vite)
+│                          웹 UI, 빌드 후 dist/를 백엔드가 서빙
 │
-├── data/           # SQLite 데이터베이스 (nas.db)
-│                     사용자 계정, 활동 로그 저장
+├── data/                # SQLite 데이터베이스 (nas.db)
+│                          사용자 계정, 활동 로그 저장
 │
-├── thumbnails/     # 이미지 썸네일 캐시
-│                     Pillow가 생성한 .webp 썸네일 저장
+├── thumbnails/          # 이미지 썸네일 캐시 (Pillow .webp)
 │
-├── nginx/          # nginx 역방향 프록시 설정
-│                     프로덕션 배포 시 사용하는 설정 파일
+├── nginx/               # nginx 역방향 프록시 설정 (직접 설치용)
 │
-└── install.sh      # 원클릭 설치 스크립트
-                      venv, npm, systemd 서비스 자동 설정
+├── install.sh           # 원클릭 설치 스크립트 (venv, npm, systemd)
+│
+├── Dockerfile           # 멀티스테이지 이미지 빌드 (frontend → backend)
+├── docker-compose.yml   # cove + tailscale 사이드카 구성
+├── .env.docker.example  # Docker 실행용 환경 변수 템플릿
+└── tailscale/
+    └── config/
+        └── serve.json   # Tailscale Serve(HTTPS) 설정
 ```
 
 ## 실제 파일 저장 위치
@@ -79,15 +84,104 @@ nas/
 
 ## 실행 방법
 
+두 가지 방식 중 하나를 선택. Samba 공유가 필요하면 **직접 설치(systemd)**, 격리된
+환경에서 빠르게 띄우거나 Tailscale로 외부에서 접근하려면 **Docker**를 권장.
+
+### A. Docker (Tailscale 포함, 권장)
+
 ```bash
-# 백엔드 실행
+# 1) 환경 변수 준비
+cp .env.docker.example .env.docker
+#    NAS_JWT_SECRET, NAS_ADMIN_PASSWORD, TS_AUTHKEY, NAS_HOST_STORAGE 채우기
+#    JWT 시크릿 생성: openssl rand -hex 32
+#    Tailscale auth key 발급: https://login.tailscale.com/admin/settings/keys
+#      (Reusable=on, Ephemeral=off, Tags=tag:cove 권장)
+
+# 2) 빌드 & 실행 (compose 변수 인터폴레이션 위해 --env-file 필요)
+docker compose --env-file .env.docker up -d --build
+
+# 3) 상태 확인
+docker compose --env-file .env.docker logs -f cove
+docker compose --env-file .env.docker logs -f tailscale
+
+# (선택) 매번 플래그 치기 귀찮으면 셸 alias 추천:
+#   alias dco='docker compose --env-file .env.docker'
+```
+
+기동되면 같은 tailnet 내 어떤 기기에서든 다음 주소로 접속:
+
+- `https://cove.<your-tailnet>.ts.net` (Tailscale Serve 자동 HTTPS)
+
+호스트 경로 매핑은 다음과 같다.
+
+| 컨테이너 안 | 호스트 |
+| --- | --- |
+| `/nas` | `${NAS_HOST_STORAGE}` (가족 파일 실제 저장 위치) |
+| `/app/data` | `./data` (SQLite DB) |
+| `/app/thumbnails` | `./thumbnails` (썸네일 캐시) |
+| `/var/lib/tailscale` | `./tailscale/state` (Tailscale 노드 상태) |
+
+> Docker 실행 모드에서는 컨테이너 내부 Samba 패키지가 포함되지 않아
+> Samba(SMB) 공유는 동작하지 않는다. SMB가 필요한 가족 구성원이 있다면
+> 직접 설치(systemd) 방식을 쓰거나, 별도 Samba 컨테이너를 추가로 운영해야 한다.
+
+### B. 직접 설치 (Ubuntu + systemd)
+
+```bash
+# 원클릭 설치
+./install.sh
+
+# 또는 수동 실행
 cd backend && source venv/bin/activate
 uvicorn main:app --host 0.0.0.0 --port 8000
 
-# 개발 모드 (프론트엔드 핫 리로드)
+# 개발 모드 (프런트엔드 핫 리로드)
 cd frontend && npm run dev
+```
+
+## Tailscale 연동
+
+Docker compose에 포함된 `tailscale` 서비스는 사이드카 컨테이너로 동작한다.
+`cove` 컨테이너가 `network_mode: "service:tailscale"` 로 사이드카의 네트워크
+네임스페이스를 공유하므로, 모든 트래픽이 Tailscale 노드 한 곳을 통해서만 들어온다
+(호스트 포트 노출 없음).
+
+### 동작 흐름
+
+1. `tailscale/tailscale` 이미지가 `TS_AUTHKEY`로 tailnet에 노드를 등록한다
+   (호스트 이름은 `TS_HOSTNAME`, 기본값 `cove`).
+2. `tailscale/config/serve.json` 설정에 따라 443/HTTPS 요청을 `127.0.0.1:8000`
+   (= cove 컨테이너의 uvicorn) 으로 리버스 프록시한다.
+3. tailnet에 가입된 기기는 별도 포트 개방 없이 `https://cove.<tailnet>.ts.net`
+   으로 안전하게 접속한다.
+
+### 환경 변수
+
+| 키 | 설명 |
+| --- | --- |
+| `TS_AUTHKEY` | Tailscale 인증 키. Reusable, non-ephemeral 권장. **필수** |
+| `TS_HOSTNAME` | tailnet 안에서 보일 노드 이름 (기본 `cove`) |
+| `TS_EXTRA_ARGS` | `tailscale up` 추가 옵션. 예: `--advertise-tags=tag:cove` |
+
+### 외부 인터넷에 공개하기 (선택)
+
+가족 외부 사람과 공유 링크를 쓰려면 Tailscale **Funnel**을 켤 수 있다.
+ACL에서 funnel 허용 후 `serve.json`을 `Funnel: { "443": true }` 형태로 확장하면
+인터넷에서도 같은 HTTPS URL로 접근 가능하다 (인증/공유 정책은 Cove 자체에서 강제).
+
+> ⚠️ Funnel 사용 시 `NAS_COOKIE_SECURE=true`를 반드시 켜고,
+> 기본 admin 비밀번호를 즉시 변경해야 한다.
+
+### 쿠키 / HTTPS
+
+Tailscale Serve는 외부 LetsEncrypt 인증서를 자동 관리한다.
+Cove 백엔드가 `Secure` 쿠키를 발급하도록 `.env.docker` 에 다음을 둔다.
+
+```
+NAS_COOKIE_SECURE=true
 ```
 
 ## 기본 계정
 
 - ID: `admin` / PW: `admin` (첫 로그인 후 변경 권장)
+- Docker 모드에서는 `.env.docker`의 `NAS_ADMIN_PASSWORD`로 초기 비밀번호 지정 가능

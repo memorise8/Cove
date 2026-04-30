@@ -34,8 +34,13 @@ logs/
 .env
 .env.*
 !.env.example
+!.env.docker.example
 *.pem
 *.key
+
+# ===== Docker / Tailscale 런타임 =====
+tailscale/state/
+nas-storage/
 
 # ===== OS / 에디터 =====
 .DS_Store
